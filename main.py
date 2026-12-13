@@ -1,8 +1,11 @@
 import secrets
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
+from database import init_db, get_connection
 
 app = FastAPI()
+init_db()
+
 letters = {
     "001": {
         "title" : "รักนะ",
