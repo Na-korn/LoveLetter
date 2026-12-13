@@ -6,15 +6,6 @@ from database import init_db, get_connection
 app = FastAPI()
 init_db()
 
-letters = {
-    "001": {
-        "title" : "รักนะ",
-        "message" : "คิดถึง",
-        "sender_name" : "Moo",
-        "edit_token" : "test-delete"
-    }
-}
-
 class LetterCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     
@@ -26,38 +17,62 @@ class LetterCreate(BaseModel):
 def create_letter(letter: LetterCreate):
     slug = secrets.token_urlsafe(8)
     edit_token = secrets.token_urlsafe(16)
-    letters[slug] = letter.model_dump()
-    letters[slug]["edit_token"] = edit_token
+    
+    with get_connection() as conn:
+        conn.execute("""
+                     INSERT INTO letters (slug, edit_token, title, message, sender_name)
+                     VALUES (?, ?, ?, ?, ?)
+                     """,
+                     (slug, edit_token, letter.title, letter.message, letter.sender_name)
+                     )
     
     send = {"slug": slug, "edit_token" : edit_token, "link" : f"http://localhost:8000/l/{slug}"}
     return send
 
 @app.get("/letters/{slug}")
 def get_letter(slug: str):
-    if slug not in letters:
+
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT title, message, sender_name
+            FROM letters
+            WHERE slug = ?
+            """,
+            (slug,)
+        ).fetchone()
+    if row is None:
         raise HTTPException(
             status_code=404,
             detail="ไม่พบจดหมาย"
         )
-        
-    letter = letters[slug]
-    return {
-        "title" : letter["title"],
-        "message" : letter["message"],
-        "sender_name" : letter["sender_name"]
-    }
+    return dict(row)
+
 
 @app.delete("/letters/{slug}", status_code=204)
 def delete_letter(slug:str, edit_token:str):
-    if slug not in letters:
-        raise HTTPException(
-            status_code=404,
-            detail="ไม่พบจดหมาย"
-        )
-    if edit_token != letters[slug].get("edit_token"):
-        raise HTTPException(
-            status_code=403,
-            detail="ไม่มีสิทธิ์ลบ"
-        )
-    
-    del letters[slug]
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT edit_token FROM letters
+            WHERE slug = ?
+            """,
+            (slug,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail="ไม่พบจดหมาย"
+            )
+        if row["edit_token"] != edit_token:
+            raise HTTPException(
+                status_code=403,
+                detail="ไม่มีสิทธิ์ลบ"
+            )
+        conn.execute(
+            """
+            DELETE FROM letters
+            WHERE slug = ?
+            """,
+            (slug,)
+        ) 
