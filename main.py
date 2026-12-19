@@ -271,3 +271,19 @@ def submit_answer(slug:str, question_id:int, submit:AnswerSubmit):
             raise HTTPException(status_code=409, detail="ตอบข้อนี้ไปแล้ว")
         
     return {"correct": bool(is_correct)}
+
+@app.delete("/letters/{slug}/quiz/answers", status_code=204)
+def reset_quiz(slug:str, edit_token:str = Header()):
+    
+    with get_connection() as conn:
+        
+        letter_id = get_owned_letter(conn, slug, edit_token)
+        
+        cursor = conn.execute(
+            """
+            DELETE FROM quiz_answers
+            WHERE question_id 
+            IN (SELECT id FROM quiz_questions WHERE letter_id = ?)
+            """,
+            (letter_id,)
+        )
